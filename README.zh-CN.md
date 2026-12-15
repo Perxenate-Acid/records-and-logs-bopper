@@ -1,4 +1,4 @@
-# Records & Logs Bopper
+# Misc Cleaner
 
 [English](README.md) | **[中文](README.zh-CN.md)**
 
@@ -36,6 +36,7 @@
 - 默认每个文件夹保留最近 5 个截图，数量可自定义
 - 截图总大小超过阈值（默认 50 MB）自动清理，默认关
 - 仅删除 Minecraft 生成的截图（`yyyy-MM-dd_HH.mm.ss.png` 及同一秒内的重复截图文件名）；其他文件和文件夹本身不受影响
+- 可将 MultiMC / Prism 实例加入排除列表，排除实例内的截图不会被清理
 
 ### 快捷方式
 

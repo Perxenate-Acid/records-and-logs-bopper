@@ -5,9 +5,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /**
@@ -73,6 +75,20 @@ public final class ScreenshotsDetector {
      * @return list of FolderInfo; empty if no screenshot folders were found
      */
     public static List<FolderInfo> getFolders(String multimcPath) {
+        return getFolders(multimcPath, Collections.emptySet());
+    }
+
+    /**
+     * Lists all existing Minecraft screenshot folders, skipping instance folders whose
+     * instance name is in {@code excludedInstanceNames}. The official launcher folder is
+     * never excluded (the exclusion list only applies to MultiMC / Prism instances).
+     * Instance names are matched case-insensitively.
+     *
+     * @param multimcPath            the MultiMC / Prism Launcher installation directory (may be null or empty)
+     * @param excludedInstanceNames names of instances whose screenshots must not be cleaned
+     * @return list of FolderInfo; empty if no screenshot folders were found
+     */
+    public static List<FolderInfo> getFolders(String multimcPath, Set<String> excludedInstanceNames) {
         List<FolderInfo> folders = new ArrayList<>();
         Path defaultDir = getDefaultScreenshotsDir();
         if (defaultDir != null && Files.isDirectory(defaultDir)) {
@@ -94,7 +110,9 @@ public final class ScreenshotsDetector {
                 if (screenshotsDir != null) {
                     Path dirName = instanceDir.getFileName();
                     String name = dirName == null ? instanceDir.toString() : dirName.toString();
-                    instanceFolders.add(createInfo(name, screenshotsDir));
+                    if (!isExcludedInstance(name, excludedInstanceNames)) {
+                        instanceFolders.add(createInfo(name, screenshotsDir));
+                    }
                 }
             });
         } catch (IOException ignored) {
@@ -102,6 +120,45 @@ public final class ScreenshotsDetector {
         instanceFolders.sort(Comparator.comparing(f -> f.name));
         folders.addAll(instanceFolders);
         return folders;
+    }
+
+    /**
+     * Lists the names of all MultiMC / Prism Launcher instance directories
+     * (not only those that currently have a screenshots folder), sorted by name.
+     * Used by the settings dialog so an instance can be excluded before it has screenshots.
+     */
+    public static List<String> getInstanceNames(String multimcPath) {
+        List<String> names = new ArrayList<>();
+        if (multimcPath == null || multimcPath.trim().isEmpty()) {
+            return names;
+        }
+        Path multimcDir = Paths.get(multimcPath.trim());
+        if (!MultiMCDetector.isValidMultiMCDir(multimcDir)) {
+            return names;
+        }
+        try (Stream<Path> dirs = Files.list(multimcDir.resolve("instances"))) {
+            dirs.filter(Files::isDirectory).forEach(instanceDir -> {
+                Path dirName = instanceDir.getFileName();
+                if (dirName != null) {
+                    names.add(dirName.toString());
+                }
+            });
+        } catch (IOException ignored) {
+        }
+        names.sort(String.CASE_INSENSITIVE_ORDER);
+        return names;
+    }
+
+    private static boolean isExcludedInstance(String name, Set<String> excludedInstanceNames) {
+        if (excludedInstanceNames == null || excludedInstanceNames.isEmpty()) {
+            return false;
+        }
+        for (String excluded : excludedInstanceNames) {
+            if (excluded != null && excluded.equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static FolderInfo createInfo(String name, Path screenshotsDir) {

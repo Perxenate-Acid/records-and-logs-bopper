@@ -5,12 +5,14 @@ import xyz.duncanruns.jingle.Jingle;
 import xyz.duncanruns.jingle.gui.JingleGUI;
 import xyz.duncanruns.jingle.plugin.PluginHotkeys;
 
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JSeparator;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
@@ -18,6 +20,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import java.awt.Color;
 import java.awt.Desktop;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
@@ -33,19 +36,27 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.DecimalFormat;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
- * Jingle plugin ("Records & Logs Bopper") that cleans up:
+ * Jingle plugin ("Misc Cleaner") that cleans up:
  *   1. SpeedrunIGT "records" folder (%USERPROFILE%\speedrunigt\records)
  *      where the mod keeps speedrun records that pile up over time.
  *   2. Minecraft log files in MultiMC/Prism Launcher instances
  *      (.minecraft/logs), preserving latest.log and keeping recent logs.
+ *   3. Minecraft screenshots in the default launcher's .minecraft/screenshots
+ *      folder and MultiMC/Prism Launcher instances, with optional excluded instances.
  */
 public final class SpeedrunIGTCleanerPlugin {
 
-    private static final String TAB_NAME = "Records & Logs Bopper";
+    private static final String TAB_NAME = "Misc Cleaner";
     private static final String QUICK_ACTION_TEXT = "Clean Records";
     private static final String QUICK_ACTION_LOGS_TEXT = "Clean Logs";
     private static final String QUICK_ACTION_SCREENSHOTS_TEXT = "Clean Screenshots";
@@ -70,6 +81,7 @@ public final class SpeedrunIGTCleanerPlugin {
     private static final String PROP_SCREENSHOTS_KEEP_RECENT = "screenshotsKeepRecent";
     private static final String PROP_SCREENSHOTS_KEEP_RECENT_MANUAL = "screenshotsKeepRecentManual";
     private static final String PROP_SCREENSHOTS_KEEP_RECENT_AUTO = "screenshotsKeepRecentAuto";
+    private static final String PROP_SCREENSHOTS_EXCLUDED_INSTANCES = "screenshotsExcludedInstances";
 
     private static final boolean DEFAULT_AUTO_CLEAN = false;
     private static final double DEFAULT_THRESHOLD_MB = 50.0;
@@ -125,6 +137,7 @@ public final class SpeedrunIGTCleanerPlugin {
     private static int screenshotsKeepRecent = DEFAULT_SCREENSHOTS_KEEP_RECENT;
     private static boolean screenshotsKeepRecentManual = DEFAULT_SCREENSHOTS_KEEP_RECENT_MANUAL;
     private static boolean screenshotsKeepRecentAuto = DEFAULT_SCREENSHOTS_KEEP_RECENT_AUTO;
+    private static volatile Set<String> screenshotsExcludedInstances = Collections.emptySet();
 
     private SpeedrunIGTCleanerPlugin() {
     }
@@ -190,7 +203,7 @@ public final class SpeedrunIGTCleanerPlugin {
         gbc.insets = new Insets(2, 6, 2, 6);
 
         // --- Title ---
-        JLabel title = new JLabel("Records & Logs Bopper");
+        JLabel title = new JLabel("Misc Cleaner");
         title.setFont(title.getFont().deriveFont(Font.BOLD, 14f));
         panel.add(title, gbc);
 
@@ -498,10 +511,10 @@ public final class SpeedrunIGTCleanerPlugin {
         JButton cleanScreenshotsButton = new JButton("立即清理旧截图");
         cleanScreenshotsButton.addActionListener(e -> cleanAllScreenshotsAndReport());
         screenshotsManualRow.add(cleanScreenshotsButton);
-        JButton openScreenshotsButton = new JButton("打开截图文件夹");
-        openScreenshotsButton.setToolTipText("打开默认启动器的 .minecraft/screenshots 文件夹");
-        openScreenshotsButton.addActionListener(e -> openScreenshotsFolder());
-        screenshotsManualRow.add(openScreenshotsButton);
+        JButton excludeScreenshotsButton = new JButton("排除实例...");
+        excludeScreenshotsButton.setToolTipText("选择不参与截图清理的 MultiMC/Prism 实例（可多选）");
+        excludeScreenshotsButton.addActionListener(e -> editScreenshotsExcludedInstances());
+        screenshotsManualRow.add(excludeScreenshotsButton);
         screenshotsKeepRecentManualCheckbox = new JCheckBox(
                 "手动清理时保留最近 " + screenshotsKeepRecent + " 个截图", screenshotsKeepRecentManual);
         screenshotsKeepRecentManualCheckbox.addActionListener(e -> {
@@ -1079,20 +1092,55 @@ public final class SpeedrunIGTCleanerPlugin {
     /* Screenshots cleaner actions                                         */
     /* ------------------------------------------------------------------ */
 
-    private static void openScreenshotsFolder() {
-        try {
-            Path dir = ScreenshotsDetector.getDefaultScreenshotsDir();
-            if (dir == null) {
-                Jingle.log(Level.WARN, TAB_NAME + ": Could not determine the default screenshots folder.");
-                return;
-            }
-            if (!Files.exists(dir)) {
-                Files.createDirectories(dir);
-            }
-            Desktop.getDesktop().open(dir.toFile());
-        } catch (Exception e) {
-            Jingle.logError(TAB_NAME + ": Failed to open screenshots folder!", e);
+    private static void editScreenshotsExcludedInstances() {
+        Set<String> candidates = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        candidates.addAll(ScreenshotsDetector.getInstanceNames(multimcPath));
+        candidates.addAll(screenshotsExcludedInstances);
+        if (candidates.isEmpty()) {
+            JOptionPane.showMessageDialog(JingleGUI.get(),
+                    "未找到 MultiMC/Prism 实例。请先在上方设置 MultiMC/Prism 路径。",
+                    TAB_NAME, JOptionPane.INFORMATION_MESSAGE);
+            return;
         }
+
+        JPanel listPanel = new JPanel();
+        listPanel.setLayout(new BoxLayout(listPanel, BoxLayout.Y_AXIS));
+        Map<String, JCheckBox> checkboxes = new LinkedHashMap<>();
+        for (String name : candidates) {
+            JCheckBox box = new JCheckBox(name, isScreenshotsInstanceExcluded(name));
+            checkboxes.put(name, box);
+            listPanel.add(box);
+        }
+        JScrollPane scrollPane = new JScrollPane(listPanel);
+        int visibleRows = Math.min(12, Math.max(3, checkboxes.size()));
+        scrollPane.setPreferredSize(new Dimension(360, visibleRows * 28));
+
+        int result = JOptionPane.showConfirmDialog(JingleGUI.get(), scrollPane,
+                "勾选的实例不会参与截图清理", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (result != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        Set<String> updated = new LinkedHashSet<>();
+        for (Map.Entry<String, JCheckBox> entry : checkboxes.entrySet()) {
+            if (entry.getValue().isSelected()) {
+                updated.add(entry.getKey());
+            }
+        }
+        screenshotsExcludedInstances = updated;
+        saveConfig();
+        refreshScreenshotsStatus();
+        Jingle.log(Level.INFO, TAB_NAME + ": Excluded " + updated.size()
+                + " instance(s) from screenshot cleaning.");
+    }
+
+    private static boolean isScreenshotsInstanceExcluded(String name) {
+        for (String excluded : screenshotsExcludedInstances) {
+            if (excluded.equalsIgnoreCase(name)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void refreshScreenshotsStatus() {
@@ -1100,10 +1148,16 @@ public final class SpeedrunIGTCleanerPlugin {
             return;
         }
         try {
-            List<ScreenshotsDetector.FolderInfo> folders = ScreenshotsDetector.getFolders(multimcPath);
+            List<ScreenshotsDetector.FolderInfo> folders =
+                    ScreenshotsDetector.getFolders(multimcPath, screenshotsExcludedInstances);
             if (folders.isEmpty()) {
-                screenshotsStatusLabel.setText(
-                        "<html>未找到截图文件夹。请确认默认启动器的 .minecraft 目录，并检查上方 MultiMC/Prism 路径设置。</html>");
+                if (screenshotsExcludedInstances.isEmpty()) {
+                    screenshotsStatusLabel.setText(
+                            "<html>未找到截图文件夹。请确认默认启动器的 .minecraft 目录，并检查上方 MultiMC/Prism 路径设置。</html>");
+                } else {
+                    screenshotsStatusLabel.setText("<html>未找到可清理的截图文件夹（已排除 "
+                            + screenshotsExcludedInstances.size() + " 个实例）。</html>");
+                }
                 return;
             }
             long totalSize = 0;
@@ -1119,6 +1173,10 @@ public final class SpeedrunIGTCleanerPlugin {
                     .append("&nbsp;&nbsp;|&nbsp;&nbsp;自动清理阈值: ")
                     .append((long) screenshotsThresholdMB).append(" MB")
                     .append(screenshotsAutoCleanEnabled ? "" : "（自动清理已关闭）");
+            if (!screenshotsExcludedInstances.isEmpty()) {
+                sb.append("&nbsp;&nbsp;|&nbsp;&nbsp;已排除: ")
+                        .append(screenshotsExcludedInstances.size()).append(" 个实例");
+            }
             for (ScreenshotsDetector.FolderInfo folder : folders) {
                 sb.append("<br>&nbsp;&nbsp;- ").append(folder.name).append(": ")
                         .append(MB_FORMAT.format(folder.screenshotSize / 1024.0 / 1024.0)).append(" MB (")
@@ -1134,10 +1192,11 @@ public final class SpeedrunIGTCleanerPlugin {
     private static void cleanAllScreenshotsAndReport() {
         new Thread(() -> {
             try {
-                List<ScreenshotsDetector.FolderInfo> folders = ScreenshotsDetector.getFolders(multimcPath);
+                List<ScreenshotsDetector.FolderInfo> folders =
+                        ScreenshotsDetector.getFolders(multimcPath, screenshotsExcludedInstances);
                 if (folders.isEmpty()) {
                     SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(JingleGUI.get(),
-                            "未找到截图文件夹。", TAB_NAME, JOptionPane.INFORMATION_MESSAGE));
+                            "未找到可清理的截图文件夹。", TAB_NAME, JOptionPane.INFORMATION_MESSAGE));
                     return;
                 }
                 final int keep = screenshotsKeepRecentManual ? screenshotsKeepRecent : 0;
@@ -1190,7 +1249,8 @@ public final class SpeedrunIGTCleanerPlugin {
                 if (!screenshotsAutoCleanEnabled) {
                     return;
                 }
-                List<ScreenshotsDetector.FolderInfo> folders = ScreenshotsDetector.getFolders(multimcPath);
+                List<ScreenshotsDetector.FolderInfo> folders =
+                        ScreenshotsDetector.getFolders(multimcPath, screenshotsExcludedInstances);
                 if (folders.isEmpty()) {
                     if (logWhenSkipped) {
                         Jingle.log(Level.INFO, TAB_NAME + ": Auto-clean skipped, no screenshot folders found.");
@@ -1269,6 +1329,7 @@ public final class SpeedrunIGTCleanerPlugin {
         screenshotsKeepRecent = DEFAULT_SCREENSHOTS_KEEP_RECENT;
         screenshotsKeepRecentManual = DEFAULT_SCREENSHOTS_KEEP_RECENT_MANUAL;
         screenshotsKeepRecentAuto = DEFAULT_SCREENSHOTS_KEEP_RECENT_AUTO;
+        screenshotsExcludedInstances = Collections.emptySet();
         if (configPath == null || !Files.exists(configPath)) {
             return;
         }
@@ -1317,6 +1378,15 @@ public final class SpeedrunIGTCleanerPlugin {
                     PROP_SCREENSHOTS_KEEP_RECENT_MANUAL, String.valueOf(DEFAULT_SCREENSHOTS_KEEP_RECENT_MANUAL)));
             screenshotsKeepRecentAuto = Boolean.parseBoolean(props.getProperty(
                     PROP_SCREENSHOTS_KEEP_RECENT_AUTO, String.valueOf(DEFAULT_SCREENSHOTS_KEEP_RECENT_AUTO)));
+            Set<String> loadedExcluded = new LinkedHashSet<>();
+            String excludedRaw = props.getProperty(PROP_SCREENSHOTS_EXCLUDED_INSTANCES, "");
+            for (String name : excludedRaw.split("\\R")) {
+                String trimmed = name.trim();
+                if (!trimmed.isEmpty()) {
+                    loadedExcluded.add(trimmed);
+                }
+            }
+            screenshotsExcludedInstances = loadedExcluded;
         } catch (IOException | NumberFormatException e) {
             Jingle.log(Level.WARN, TAB_NAME + ": Failed to load config, using defaults.");
         }
@@ -1345,8 +1415,10 @@ public final class SpeedrunIGTCleanerPlugin {
             props.setProperty(PROP_SCREENSHOTS_KEEP_RECENT, String.valueOf(screenshotsKeepRecent));
             props.setProperty(PROP_SCREENSHOTS_KEEP_RECENT_MANUAL, String.valueOf(screenshotsKeepRecentManual));
             props.setProperty(PROP_SCREENSHOTS_KEEP_RECENT_AUTO, String.valueOf(screenshotsKeepRecentAuto));
+            props.setProperty(PROP_SCREENSHOTS_EXCLUDED_INSTANCES,
+                    String.join("\n", screenshotsExcludedInstances));
             try (OutputStream out = Files.newOutputStream(configPath)) {
-                props.store(out, "Records & Logs Bopper config");
+                props.store(out, "Misc Cleaner config");
             }
         } catch (IOException e) {
             Jingle.logError(TAB_NAME + ": Failed to save config!", e);

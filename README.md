@@ -1,4 +1,4 @@
-# Records & Logs Bopper
+# Misc Cleaner
 
 **[English](README.md)** | [中文](README.zh-CN.md)
 
@@ -36,6 +36,7 @@ Deletes Minecraft-generated screenshots from the default launcher's `%APPDATA%\.
 - Keeps the 5 most recent screenshots per folder by default; the number is configurable
 - Automatic cleaning when the total screenshot size exceeds the threshold (50 MB by default); off by default
 - Only Minecraft-generated screenshots (`yyyy-MM-dd_HH.mm.ss.png` and same-second duplicates) are deleted; other files and the folders themselves are left alone
+- MultiMC / Prism instances can be excluded from screenshot cleaning; screenshots in excluded instances are never deleted
 
 ### Shortcuts
 

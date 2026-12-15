@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -499,6 +500,27 @@ public class TestMain {
                 "instance B should have 0 deletable screenshots (user.png is not Minecraft-generated)");
         check(folders.stream().noneMatch(f -> f.screenshotsDir.startsWith(instC)),
                 "instance without a screenshots folder should be skipped");
+
+        List<String> allInstances = ScreenshotsDetector.getInstanceNames(multimc.toString());
+        check(allInstances.contains("A") && allInstances.contains("B") && allInstances.contains("C"),
+                "all instance folders (including those without screenshots) should be listed for exclusion");
+
+        List<ScreenshotsDetector.FolderInfo> excludedA =
+                ScreenshotsDetector.getFolders(multimc.toString(), Set.of("A"));
+        check(excludedA.stream().noneMatch(f -> f.screenshotsDir.equals(shotsA)),
+                "excluded instance A should be skipped");
+        check(excludedA.stream().anyMatch(f -> f.screenshotsDir.equals(shotsB)),
+                "non-excluded instance B should still be detected");
+
+        List<ScreenshotsDetector.FolderInfo> excludedCaseInsensitive =
+                ScreenshotsDetector.getFolders(multimc.toString(), Set.of("a"));
+        check(excludedCaseInsensitive.stream().noneMatch(f -> f.screenshotsDir.equals(shotsA)),
+                "excluded instance names should match case-insensitively");
+
+        List<ScreenshotsDetector.FolderInfo> notExcluded =
+                ScreenshotsDetector.getFolders(multimc.toString(), Set.of("other"));
+        check(notExcluded.stream().anyMatch(f -> f.screenshotsDir.equals(shotsA)),
+                "an unrelated exclusion should not hide instance A");
 
         List<ScreenshotsDetector.FolderInfo> invalid = ScreenshotsDetector.getFolders(temp.resolve("nope").toString());
         check(invalid.stream().noneMatch(f -> f.screenshotsDir.startsWith(temp)),

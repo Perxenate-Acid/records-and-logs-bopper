@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build script for the Records & Logs Bopper Jingle plugin.
+# Build script for the Misc Cleaner Jingle plugin.
 # Produces: out/records-and-logs-bopper-1.1.0.jar
 #
 # NOTE: every path passed to the native Windows JDK tools (javac/jar/java)

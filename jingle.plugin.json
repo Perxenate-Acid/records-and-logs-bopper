@@ -1,5 +1,5 @@
 {
-  "name": "Records & Logs Bopper",
+  "name": "Misc Cleaner",
   "id": "records-and-logs-bopper",
   "version": "1.1.0",
   "initializer": "com.speedrunigtcleaner.SpeedrunIGTCleanerPlugin::initialize",
