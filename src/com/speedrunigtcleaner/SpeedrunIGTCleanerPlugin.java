@@ -390,8 +390,6 @@ public final class SpeedrunIGTCleanerPlugin {
         logsStatusLabel.setFont(logsStatusLabel.getFont().deriveFont(12f));
         panel.add(logsStatusLabel, gbc);
 
-        panel.add(new JSeparator(), gbc);
-
         // --- Manual clean logs ---
         JPanel logsBtnRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         JButton cleanLogsButton = new JButton("\u7acb\u5373\u6e05\u7406\u65e7\u65e5\u5fd7");
@@ -497,6 +495,8 @@ public final class SpeedrunIGTCleanerPlugin {
                 applyKeepRecent.run();
             }
         });
+
+        panel.add(new JSeparator(), gbc);
 
         // ==================== Section 3: Screenshots Cleaner ====================
         JLabel sec3 = new JLabel("—— 截图清理 ——");
