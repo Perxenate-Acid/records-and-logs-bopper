@@ -1,22 +1,27 @@
 import com.speedrunigtcleaner.RecordsCleaner;
 import com.speedrunigtcleaner.LogsCleaner;
+import com.speedrunigtcleaner.ScreenshotsCleaner;
+import com.speedrunigtcleaner.ScreenshotsDetector;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Standalone test for RecordsCleaner and LogsCleaner (no Jingle dependency).
+ * Standalone test for RecordsCleaner, LogsCleaner and ScreenshotsCleaner (no Jingle dependency).
  */
 public class TestMain {
 
     public static void main(String[] args) throws IOException {
         testRecordsCleaner();
         testLogsCleaner();
+        testScreenshotsCleaner();
+        testScreenshotsDetector();
         System.out.println("\nALL TESTS PASSED");
     }
 
@@ -305,6 +310,214 @@ public class TestMain {
         Files.deleteIfExists(emptyDir);
         Files.deleteIfExists(temp);
         System.out.println("[test] LogsCleaner tests passed.");
+    }
+
+    // ==================================================================
+    // ScreenshotsCleaner tests
+    // ==================================================================
+
+    private static void testScreenshotsCleaner() throws IOException {
+        System.out.println("=== ScreenshotsCleaner tests ===");
+        Path temp = Files.createTempDirectory("screenshots-cleaner-test");
+        Path shotsDir = temp.resolve("screenshots");
+        Files.createDirectories(shotsDir);
+
+        // --- Create Minecraft-generated screenshot files (should be deleted) ---
+        Path[] shots = new Path[6];
+        for (int i = 0; i < 6; i++) {
+            shots[i] = shotsDir.resolve("2024-01-" + String.format("%02d", i + 1) + "_12.00.00.png");
+            Files.write(shots[i], ("screenshot " + i).getBytes(StandardCharsets.UTF_8));
+            // Set distinct modification times: shots[0] oldest, shots[5] newest
+            Files.setLastModifiedTime(shots[i], FileTime.from(1000L + i, TimeUnit.SECONDS));
+        }
+        // Same-second duplicate screenshot name (should match and be deleted too)
+        Path duplicate = shotsDir.resolve("2024-01-07_12.00.00_1.png");
+        Files.write(duplicate, "duplicate screenshot".getBytes(StandardCharsets.UTF_8));
+        Files.setLastModifiedTime(duplicate, FileTime.from(500L, TimeUnit.SECONDS)); // oldest
+
+        // --- Create non-screenshot files (should be skipped) ---
+        Path readmeFile = shotsDir.resolve("README.txt");
+        Files.write(readmeFile, "not a screenshot".getBytes(StandardCharsets.UTF_8));
+        Path userPng = shotsDir.resolve("my-favorite-build.png");
+        Files.write(userPng, "user's own image".getBytes(StandardCharsets.UTF_8));
+        Path wrongExtension = shotsDir.resolve("2024-01-01_12.00.00.jpg");
+        Files.write(wrongExtension, "wrong extension".getBytes(StandardCharsets.UTF_8));
+        Path backupFile = shotsDir.resolve("2024-01-01_12.00.00.png.bak");
+        Files.write(backupFile, "backup".getBytes(StandardCharsets.UTF_8));
+        // User-placed folder must survive cleanup too
+        Path userDir = shotsDir.resolve("user-data");
+        Files.createDirectories(userDir);
+        Path userFileInDir = userDir.resolve("keepme.txt");
+        Files.write(userFileInDir, "keep".getBytes(StandardCharsets.UTF_8));
+
+        // --- Test file type checks ---
+        System.out.println("[test] --- file type tests ---");
+        check(ScreenshotsCleaner.isScreenshotFileName(shots[0]), "normal screenshot should match name pattern");
+        check(ScreenshotsCleaner.isScreenshotFileName(duplicate), "same-second duplicate screenshot should match name pattern");
+        check(!ScreenshotsCleaner.isScreenshotFileName(userPng), "user png should not match name pattern");
+        check(!ScreenshotsCleaner.isScreenshotFileName(wrongExtension), "non-png should not match name pattern");
+        check(!ScreenshotsCleaner.isScreenshotFileName(readmeFile), "README.txt should not match name pattern");
+        check(ScreenshotsCleaner.isDeletableScreenshot(shots[0]), "normal screenshot should be deletable");
+        check(ScreenshotsCleaner.isDeletableScreenshot(duplicate), "same-second duplicate screenshot should be deletable");
+        check(!ScreenshotsCleaner.isDeletableScreenshot(userPng), "user png should NOT be deletable");
+        check(!ScreenshotsCleaner.isDeletableScreenshot(wrongExtension), "wrong extension should NOT be deletable");
+        check(!ScreenshotsCleaner.isDeletableScreenshot(backupFile), "backup file should NOT be deletable");
+        check(!ScreenshotsCleaner.isDeletableScreenshot(readmeFile), "README.txt should NOT be deletable");
+        check(!ScreenshotsCleaner.isDeletableScreenshot(userDir), "directory should NOT be deletable");
+        check(!ScreenshotsCleaner.isDeletableScreenshot(temp.resolve("nope")), "non-existent should not be deletable");
+
+        // --- Test size/count ---
+        System.out.println("[test] --- size/count tests ---");
+        long shotSize = ScreenshotsCleaner.getScreenshotsSize(shotsDir);
+        int shotCount = ScreenshotsCleaner.countScreenshots(shotsDir);
+        System.out.println("[test] shotSize=" + shotSize + " shotCount=" + shotCount);
+        check(shotCount == 7, "should count 7 deletable screenshot files (6 normal + 1 duplicate)");
+        check(shotSize > 0, "screenshot size should be > 0");
+
+        // --- Test cleanScreenshots with keepRecent=5 ---
+        System.out.println("[test] --- cleanScreenshots keepRecent=5 test ---");
+        ScreenshotsCleaner.CleanResult r = ScreenshotsCleaner.cleanScreenshots(shotsDir, 5);
+        System.out.println("[test] keepRecent=5: deleted=" + r.filesDeleted + " freed=" + r.bytesFreed
+                + " failures=" + r.failures + " skipped=" + r.filesSkipped);
+        // 7 deletable screenshots total, keep 5 newest → delete 2 oldest:
+        // duplicate (mtime=500) and shots[0] (mtime=1000)
+        check(r.filesDeleted == 2, "should delete 2 oldest screenshots (keep 5 of 7)");
+        check(r.failures == 0, "should have 0 failures");
+        check(r.filesSkipped == 5, "should skip 5 non-screenshot files (README + user png + wrong ext + backup + file in user dir)");
+        check(!Files.exists(duplicate), "oldest duplicate-suffixed screenshot should be deleted");
+        check(!Files.exists(shots[0]), "oldest screenshot should be deleted");
+        check(Files.exists(shots[1]), "shots[1] should be KEPT");
+        check(Files.exists(shots[5]), "newest screenshot should be KEPT");
+        check(Files.exists(readmeFile), "README.txt must NOT be deleted");
+        check(Files.exists(userPng), "user png must NOT be deleted");
+        check(Files.exists(wrongExtension), "wrong extension file must NOT be deleted");
+        check(Files.exists(backupFile), "backup file must NOT be deleted");
+        check(Files.isDirectory(userDir), "user folder must NOT be deleted");
+        check(Files.exists(userFileInDir), "file inside user folder must NOT be deleted");
+        check(Files.exists(shotsDir), "screenshots dir must be KEPT");
+        check(ScreenshotsCleaner.countScreenshots(shotsDir) == 5, "should have 5 deletable screenshots remaining");
+
+        // --- Test cleanAllScreenshots (keepRecent=0) ---
+        System.out.println("[test] --- cleanAllScreenshots test ---");
+        ScreenshotsCleaner.CleanResult r2 = ScreenshotsCleaner.cleanAllScreenshots(shotsDir);
+        System.out.println("[test] cleanAll: deleted=" + r2.filesDeleted + " freed=" + r2.bytesFreed
+                + " skipped=" + r2.filesSkipped);
+        check(r2.filesDeleted == 5, "should delete all 5 remaining screenshots");
+        check(r2.filesSkipped == 5, "should skip 5 non-screenshot files");
+        check(Files.exists(shotsDir), "screenshots dir must be KEPT after cleanAll");
+        check(Files.exists(readmeFile), "README.txt must NOT be deleted after cleanAll");
+        check(Files.exists(userPng), "user png must NOT be deleted after cleanAll");
+        check(Files.exists(wrongExtension), "wrong extension file must NOT be deleted after cleanAll");
+        check(Files.exists(backupFile), "backup file must NOT be deleted after cleanAll");
+        check(Files.isDirectory(userDir), "user folder must NOT be deleted after cleanAll");
+        check(Files.exists(userFileInDir), "file inside user folder must NOT be deleted after cleanAll");
+        check(ScreenshotsCleaner.countScreenshots(shotsDir) == 0, "should have 0 screenshots after cleanAll");
+
+        // --- Test missing folder ---
+        System.out.println("[test] --- missing folder test ---");
+        ScreenshotsCleaner.CleanResult r3 = ScreenshotsCleaner.cleanScreenshots(temp.resolve("nope"), 5);
+        check(r3.filesDeleted == 0, "missing folder should be a no-op");
+        ScreenshotsCleaner.CleanResult r4 = ScreenshotsCleaner.cleanAllScreenshots(temp.resolve("nope"));
+        check(r4.filesDeleted == 0, "missing folder cleanAll should be a no-op");
+
+        // --- Test empty folder ---
+        System.out.println("[test] --- empty folder test ---");
+        Path emptyDir = temp.resolve("empty-screenshots");
+        Files.createDirectories(emptyDir);
+        ScreenshotsCleaner.CleanResult r5 = ScreenshotsCleaner.cleanScreenshots(emptyDir, 5);
+        check(r5.filesDeleted == 0, "empty folder should delete 0");
+
+        // --- Test keepRecent > file count ---
+        System.out.println("[test] --- keepRecent > count test ---");
+        Path shots2 = temp.resolve("screenshots2");
+        Files.createDirectories(shots2);
+        Path a1 = shots2.resolve("2024-02-01_12.00.00.png");
+        Files.write(a1, "shot".getBytes(StandardCharsets.UTF_8));
+        Path a2 = shots2.resolve("2024-02-02_12.00.00.png");
+        Files.write(a2, "shot".getBytes(StandardCharsets.UTF_8));
+        Files.setLastModifiedTime(a1, FileTime.from(1000L, TimeUnit.SECONDS));
+        Files.setLastModifiedTime(a2, FileTime.from(2000L, TimeUnit.SECONDS));
+        ScreenshotsCleaner.CleanResult r6 = ScreenshotsCleaner.cleanScreenshots(shots2, 10);
+        check(r6.filesDeleted == 0, "keepRecent=10 on 2 files should delete 0");
+        check(Files.exists(a1), "a1 should be KEPT");
+        check(Files.exists(a2), "a2 should be KEPT");
+
+        // Cleanup
+        Files.deleteIfExists(readmeFile);
+        Files.deleteIfExists(userPng);
+        Files.deleteIfExists(wrongExtension);
+        Files.deleteIfExists(backupFile);
+        Files.deleteIfExists(userFileInDir);
+        Files.deleteIfExists(userDir);
+        for (int i = 1; i < 6; i++) Files.deleteIfExists(shots[i]);
+        Files.deleteIfExists(shotsDir);
+        Files.deleteIfExists(a1);
+        Files.deleteIfExists(a2);
+        Files.deleteIfExists(shots2);
+        Files.deleteIfExists(emptyDir);
+        Files.deleteIfExists(temp);
+        System.out.println("[test] ScreenshotsCleaner tests passed.");
+    }
+
+    // ==================================================================
+    // ScreenshotsDetector tests
+    // ==================================================================
+
+    private static void testScreenshotsDetector() throws IOException {
+        System.out.println("=== ScreenshotsDetector tests ===");
+        Path temp = Files.createTempDirectory("screenshots-detector-test");
+        Path multimc = temp.resolve("MultiMC");
+        Path instances = multimc.resolve("instances");
+        Files.createDirectories(instances);
+
+        // Instance using the standard .minecraft layout
+        Path instA = instances.resolve("A");
+        Path shotsA = instA.resolve(".minecraft").resolve("screenshots");
+        Files.createDirectories(shotsA);
+        Files.write(shotsA.resolve("2024-03-01_10.00.00.png"), "shot".getBytes(StandardCharsets.UTF_8));
+
+        // Instance using the legacy minecraft layout (only a user image, no deletable screenshot)
+        Path instB = instances.resolve("B");
+        Path shotsB = instB.resolve("minecraft").resolve("screenshots");
+        Files.createDirectories(shotsB);
+        Files.write(shotsB.resolve("user.png"), "user".getBytes(StandardCharsets.UTF_8));
+
+        // Instance without any screenshots folder (must be skipped)
+        Path instC = instances.resolve("C");
+        Files.createDirectories(instC);
+
+        List<ScreenshotsDetector.FolderInfo> folders = ScreenshotsDetector.getFolders(multimc.toString());
+
+        ScreenshotsDetector.FolderInfo infoA = folders.stream()
+                .filter(f -> f.screenshotsDir.equals(shotsA)).findFirst().orElse(null);
+        ScreenshotsDetector.FolderInfo infoB = folders.stream()
+                .filter(f -> f.screenshotsDir.equals(shotsB)).findFirst().orElse(null);
+        check(infoA != null, "instance A screenshots folder should be detected");
+        check(infoA != null && infoA.screenshotCount == 1, "instance A should have 1 deletable screenshot");
+        check(infoB != null, "instance B screenshots folder should be detected");
+        check(infoB != null && infoB.screenshotCount == 0,
+                "instance B should have 0 deletable screenshots (user.png is not Minecraft-generated)");
+        check(folders.stream().noneMatch(f -> f.screenshotsDir.startsWith(instC)),
+                "instance without a screenshots folder should be skipped");
+
+        List<ScreenshotsDetector.FolderInfo> invalid = ScreenshotsDetector.getFolders(temp.resolve("nope").toString());
+        check(invalid.stream().noneMatch(f -> f.screenshotsDir.startsWith(temp)),
+                "invalid MultiMC path should not add instance folders");
+
+        // Cleanup
+        Files.deleteIfExists(shotsA.resolve("2024-03-01_10.00.00.png"));
+        Files.deleteIfExists(shotsB.resolve("user.png"));
+        Files.deleteIfExists(shotsA);
+        Files.deleteIfExists(shotsB);
+        Files.deleteIfExists(instA.resolve(".minecraft"));
+        Files.deleteIfExists(instB.resolve("minecraft"));
+        Files.deleteIfExists(instA);
+        Files.deleteIfExists(instB);
+        Files.deleteIfExists(instC);
+        Files.deleteIfExists(instances);
+        Files.deleteIfExists(multimc);
+        Files.deleteIfExists(temp);
+        System.out.println("[test] ScreenshotsDetector tests passed.");
     }
 
     // ==================================================================

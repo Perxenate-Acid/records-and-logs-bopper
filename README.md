@@ -2,14 +2,14 @@
 
 **[English](README.md)** | [中文](README.zh-CN.md)
 
-A [Jingle](https://github.com/DuncanRuns/Jingle) plugin that cleans up speedrun records left by the [SpeedrunIGT](https://github.com/RedLime/SpeedRunIGT) mod in `%USERPROFILE%\speedrunigt\records`, **and** Minecraft log files in MultiMC / Prism Launcher instances (`.minecraft/logs`).
+A [Jingle](https://github.com/DuncanRuns/Jingle) plugin that cleans up speedrun records left by the [SpeedrunIGT](https://github.com/RedLime/SpeedRunIGT) mod in `%USERPROFILE%\speedrunigt\records`, **and** Minecraft log files in MultiMC / Prism Launcher instances (`.minecraft/logs`), **and** Minecraft screenshots in `screenshots` folders.
 
 > **This plugin supports Jingle 1.1.0 and newer (verified up to v2.0.0+pre5) and requires Java 17 or newer.**
-> MultiMC or Prism Launcher is needed only for the MC logs cleaner; the records cleaner works standalone.
+> MultiMC or Prism Launcher is needed only for the MC logs cleaner and for cleaning instance screenshots; the records cleaner works standalone and the default-launcher screenshots cleaner works without it.
 
 ## Features
 
-Two cleaners — one for speedrun records and one for MC logs. Files you added yourself and files that are currently being written are never affected.
+Three cleaners — for speedrun records, MC logs, and Minecraft screenshots. Files you added yourself and files that are currently being written are never affected.
 
 ### Records cleaner
 
@@ -28,22 +28,31 @@ Deletes logs from all instances at once.
 - Keeps the 5 most recent logs per instance by default; the number is configurable
 - Automatic cleaning when the total log size exceeds the threshold (50 MB by default); off by default
 
+### Screenshots cleaner
+
+Deletes Minecraft-generated screenshots from the default launcher's `%APPDATA%\.minecraft\screenshots` folder and from every MultiMC / Prism Launcher instance's `.minecraft/screenshots` folder.
+
+- Manual cleaning via button
+- Keeps the 5 most recent screenshots per folder by default; the number is configurable
+- Automatic cleaning when the total screenshot size exceeds the threshold (50 MB by default); off by default
+- Only Minecraft-generated screenshots (`yyyy-MM-dd_HH.mm.ss.png` and same-second duplicates) are deleted; other files and the folders themselves are left alone
+
 ### Shortcuts
 
-The Jingle main window provides `Clean Records` and `Clean Logs` buttons for quick cleaning, and hotkeys can be assigned to both actions.
+The Jingle main window provides `Clean Records`, `Clean Logs`, and `Clean Screenshots` buttons for quick cleaning, and hotkeys can be assigned to each action.
 
 ## Installation & Uninstallation
 
 **Install**
 
-1. Go to the [Releases](../../releases) page and download `records-and-logs-bopper-1.0.0.jar`.
+1. Go to the [Releases](../../releases) page and download `records-and-logs-bopper-1.1.0.jar`.
 2. Put the jar into Jingle's plugin folder: `%USERPROFILE%\.config\Jingle\plugins\` (create it if missing).
 3. Restart Jingle completely (not just minimized to tray).
 
 **Uninstall**
 
 1. Fully exit Jingle.
-2. Delete `records-and-logs-bopper-1.0.0.jar` from `%USERPROFILE%\.config\Jingle\plugins\`.
+2. Delete `records-and-logs-bopper-1.1.0.jar` from `%USERPROFILE%\.config\Jingle\plugins\`.
 3. Restart Jingle — the plugin is gone.
 
 To also remove your settings, delete `%USERPROFILE%\.config\Jingle\records-and-logs-bopper.properties`; nothing else is left behind.

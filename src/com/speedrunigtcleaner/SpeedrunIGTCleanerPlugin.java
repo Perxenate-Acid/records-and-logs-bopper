@@ -48,8 +48,10 @@ public final class SpeedrunIGTCleanerPlugin {
     private static final String TAB_NAME = "Records & Logs Bopper";
     private static final String QUICK_ACTION_TEXT = "Clean Records";
     private static final String QUICK_ACTION_LOGS_TEXT = "Clean Logs";
+    private static final String QUICK_ACTION_SCREENSHOTS_TEXT = "Clean Screenshots";
     private static final String HOTKEY_ACTION = "Clean Records";
     private static final String HOTKEY_LOGS_ACTION = "Clean Logs";
+    private static final String HOTKEY_SCREENSHOTS_ACTION = "Clean Screenshots";
 
     private static final String CONFIG_FILE_NAME = "records-and-logs-bopper.properties";
     private static final String PROP_AUTO_CLEAN = "autoCleanOnStartup";
@@ -63,6 +65,11 @@ public final class SpeedrunIGTCleanerPlugin {
     private static final String PROP_LOGS_KEEP_RECENT_MANUAL = "logsKeepRecentManual";
     private static final String PROP_LOGS_KEEP_RECENT_AUTO = "logsKeepRecentAuto";
     private static final String PROP_MULTIMC_PATH = "multimcPath";
+    private static final String PROP_SCREENSHOTS_AUTO_CLEAN = "screenshotsAutoCleanOnStartup";
+    private static final String PROP_SCREENSHOTS_THRESHOLD_MB = "screenshotsThresholdMB";
+    private static final String PROP_SCREENSHOTS_KEEP_RECENT = "screenshotsKeepRecent";
+    private static final String PROP_SCREENSHOTS_KEEP_RECENT_MANUAL = "screenshotsKeepRecentManual";
+    private static final String PROP_SCREENSHOTS_KEEP_RECENT_AUTO = "screenshotsKeepRecentAuto";
 
     private static final boolean DEFAULT_AUTO_CLEAN = false;
     private static final double DEFAULT_THRESHOLD_MB = 50.0;
@@ -74,6 +81,12 @@ public final class SpeedrunIGTCleanerPlugin {
     private static final int DEFAULT_LOGS_KEEP_RECENT = 5;
     private static final boolean DEFAULT_LOGS_KEEP_RECENT_MANUAL = true;
     private static final boolean DEFAULT_LOGS_KEEP_RECENT_AUTO = true;
+
+    private static final boolean DEFAULT_SCREENSHOTS_AUTO_CLEAN = false;
+    private static final double DEFAULT_SCREENSHOTS_THRESHOLD_MB = 50.0;
+    private static final int DEFAULT_SCREENSHOTS_KEEP_RECENT = 5;
+    private static final boolean DEFAULT_SCREENSHOTS_KEEP_RECENT_MANUAL = true;
+    private static final boolean DEFAULT_SCREENSHOTS_KEEP_RECENT_AUTO = true;
 
     private static final DecimalFormat MB_FORMAT = new DecimalFormat("0.0");
     private static final Color ERROR_COLOR = new Color(0xC62828);
@@ -90,6 +103,9 @@ public final class SpeedrunIGTCleanerPlugin {
     private static JTextField multimcPathField;
     private static JCheckBox logsKeepRecentManualCheckbox;
     private static JCheckBox logsKeepRecentAutoCheckbox;
+    private static JLabel screenshotsStatusLabel;
+    private static JCheckBox screenshotsKeepRecentManualCheckbox;
+    private static JCheckBox screenshotsKeepRecentAutoCheckbox;
 
     private static boolean autoCleanEnabled = DEFAULT_AUTO_CLEAN;
     private static double thresholdMB = DEFAULT_THRESHOLD_MB;
@@ -103,6 +119,12 @@ public final class SpeedrunIGTCleanerPlugin {
     private static boolean logsKeepRecentManual = DEFAULT_LOGS_KEEP_RECENT_MANUAL;
     private static boolean logsKeepRecentAuto = DEFAULT_LOGS_KEEP_RECENT_AUTO;
     private static String multimcPath = "";
+
+    private static boolean screenshotsAutoCleanEnabled = DEFAULT_SCREENSHOTS_AUTO_CLEAN;
+    private static double screenshotsThresholdMB = DEFAULT_SCREENSHOTS_THRESHOLD_MB;
+    private static int screenshotsKeepRecent = DEFAULT_SCREENSHOTS_KEEP_RECENT;
+    private static boolean screenshotsKeepRecentManual = DEFAULT_SCREENSHOTS_KEEP_RECENT_MANUAL;
+    private static boolean screenshotsKeepRecentAuto = DEFAULT_SCREENSHOTS_KEEP_RECENT_AUTO;
 
     private SpeedrunIGTCleanerPlugin() {
     }
@@ -120,8 +142,10 @@ public final class SpeedrunIGTCleanerPlugin {
 
         JingleGUI.get().registerQuickActionButton(2000, SpeedrunIGTCleanerPlugin::makeQuickActionButton);
         JingleGUI.get().registerQuickActionButton(2001, SpeedrunIGTCleanerPlugin::makeQuickActionLogsButton);
+        JingleGUI.get().registerQuickActionButton(2002, SpeedrunIGTCleanerPlugin::makeQuickActionScreenshotsButton);
         PluginHotkeys.addHotkeyAction(HOTKEY_ACTION, SpeedrunIGTCleanerPlugin::cleanAndReport);
         PluginHotkeys.addHotkeyAction(HOTKEY_LOGS_ACTION, SpeedrunIGTCleanerPlugin::cleanAllLogsAndReport);
+        PluginHotkeys.addHotkeyAction(HOTKEY_SCREENSHOTS_ACTION, SpeedrunIGTCleanerPlugin::cleanAllScreenshotsAndReport);
 
         // Background monitor: while Jingle is open, periodically check both folders
         // and auto-clean whichever one is over its threshold (and has auto-clean on).
@@ -138,6 +162,9 @@ public final class SpeedrunIGTCleanerPlugin {
                     }
                     if (logsAutoCleanEnabled) {
                         autoCleanLogs(false);
+                    }
+                    if (screenshotsAutoCleanEnabled) {
+                        autoCleanScreenshots(false);
                     }
                     Thread.sleep(MONITOR_INTERVAL_MS);
                 } catch (InterruptedException e) {
@@ -308,6 +335,7 @@ public final class SpeedrunIGTCleanerPlugin {
                 multimcPathField.setText(multimcPath);
                 saveConfig();
                 refreshLogsStatus();
+                refreshScreenshotsStatus();
                 JOptionPane.showMessageDialog(JingleGUI.get(),
                         "\u5df2\u68c0\u6d4b\u5230\uff1a" + multimcPath, TAB_NAME, JOptionPane.INFORMATION_MESSAGE);
             } else {
@@ -318,7 +346,10 @@ public final class SpeedrunIGTCleanerPlugin {
         });
         buttonRow.add(autoDetectButton);
         JButton refreshButton = new JButton("Refresh");
-        refreshButton.addActionListener(e -> refreshLogsStatus());
+        refreshButton.addActionListener(e -> {
+            refreshLogsStatus();
+            refreshScreenshotsStatus();
+        });
         buttonRow.add(refreshButton);
         panel.add(buttonRow, gbc);
 
@@ -326,6 +357,7 @@ public final class SpeedrunIGTCleanerPlugin {
             multimcPath = multimcPathField.getText().trim();
             saveConfig();
             refreshLogsStatus();
+            refreshScreenshotsStatus();
         });
         multimcPathField.addFocusListener(new FocusAdapter() {
             @Override
@@ -335,6 +367,7 @@ public final class SpeedrunIGTCleanerPlugin {
                     multimcPath = newText;
                     saveConfig();
                     refreshLogsStatus();
+                    refreshScreenshotsStatus();
                 }
             }
         });
@@ -452,6 +485,124 @@ public final class SpeedrunIGTCleanerPlugin {
             }
         });
 
+        // ==================== Section 3: Screenshots Cleaner ====================
+        JLabel sec3 = new JLabel("—— 截图清理 ——");
+        sec3.setFont(sec3.getFont().deriveFont(Font.BOLD, 12f));
+        panel.add(sec3, gbc);
+
+        screenshotsStatusLabel = new JLabel(" ");
+        screenshotsStatusLabel.setFont(screenshotsStatusLabel.getFont().deriveFont(12f));
+        panel.add(screenshotsStatusLabel, gbc);
+
+        JPanel screenshotsManualRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JButton cleanScreenshotsButton = new JButton("立即清理旧截图");
+        cleanScreenshotsButton.addActionListener(e -> cleanAllScreenshotsAndReport());
+        screenshotsManualRow.add(cleanScreenshotsButton);
+        JButton openScreenshotsButton = new JButton("打开截图文件夹");
+        openScreenshotsButton.setToolTipText("打开默认启动器的 .minecraft/screenshots 文件夹");
+        openScreenshotsButton.addActionListener(e -> openScreenshotsFolder());
+        screenshotsManualRow.add(openScreenshotsButton);
+        screenshotsKeepRecentManualCheckbox = new JCheckBox(
+                "手动清理时保留最近 " + screenshotsKeepRecent + " 个截图", screenshotsKeepRecentManual);
+        screenshotsKeepRecentManualCheckbox.addActionListener(e -> {
+            screenshotsKeepRecentManual = screenshotsKeepRecentManualCheckbox.isSelected();
+            saveConfig();
+        });
+        screenshotsManualRow.add(screenshotsKeepRecentManualCheckbox);
+        panel.add(screenshotsManualRow, gbc);
+
+        JPanel screenshotsAutoRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JCheckBox screenshotsAutoCleanCheckbox = new JCheckBox("Jingle 运行时自动清理截图", screenshotsAutoCleanEnabled);
+        screenshotsAutoCleanCheckbox.addActionListener(e -> {
+            screenshotsAutoCleanEnabled = screenshotsAutoCleanCheckbox.isSelected();
+            saveConfig();
+            refreshScreenshotsStatus();
+            if (screenshotsAutoCleanEnabled) {
+                triggerImmediateAutoClean();
+            }
+        });
+        screenshotsAutoRow.add(screenshotsAutoCleanCheckbox);
+        screenshotsKeepRecentAutoCheckbox = new JCheckBox(
+                "自动清理时保留最近 " + screenshotsKeepRecent + " 个截图", screenshotsKeepRecentAuto);
+        screenshotsKeepRecentAutoCheckbox.addActionListener(e -> {
+            screenshotsKeepRecentAuto = screenshotsKeepRecentAutoCheckbox.isSelected();
+            saveConfig();
+        });
+        screenshotsAutoRow.add(screenshotsKeepRecentAutoCheckbox);
+        panel.add(screenshotsAutoRow, gbc);
+
+        JPanel screenshotsThresholdRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        screenshotsThresholdRow.add(new JLabel("保留最近截图数量:"));
+        JTextField screenshotsKeepRecentField = new JTextField(String.valueOf(screenshotsKeepRecent), 8);
+        screenshotsThresholdRow.add(screenshotsKeepRecentField);
+        JLabel screenshotsKeepErr = makeErrorLabel();
+        screenshotsThresholdRow.add(screenshotsKeepErr);
+        screenshotsThresholdRow.add(new JLabel("截图自动清理阈值 (MB):"));
+        JTextField screenshotsThresholdField = new JTextField(String.valueOf((long) screenshotsThresholdMB), 8);
+        screenshotsThresholdRow.add(screenshotsThresholdField);
+        JLabel screenshotsThresholdErr = makeErrorLabel();
+        screenshotsThresholdRow.add(screenshotsThresholdErr);
+        panel.add(screenshotsThresholdRow, gbc);
+
+        addLiveTextSync(screenshotsThresholdField, () -> {
+            String err = validateThreshold(screenshotsThresholdField.getText());
+            setError(screenshotsThresholdErr, err);
+        });
+
+        addLiveTextSync(screenshotsKeepRecentField, () -> {
+            String err = validateCount(screenshotsKeepRecentField.getText());
+            setError(screenshotsKeepErr, err);
+        });
+
+        Runnable applyScreenshotsThreshold = () -> {
+            String err = validateThreshold(screenshotsThresholdField.getText());
+            if (err != null) {
+                showFieldError(screenshotsThresholdField, screenshotsThresholdErr, err, formatMb(screenshotsThresholdMB));
+                return;
+            }
+            double v = Double.parseDouble(screenshotsThresholdField.getText().trim());
+            screenshotsThresholdMB = v;
+            screenshotsThresholdField.setText(formatMb(v));
+            setError(screenshotsThresholdErr, null);
+            saveConfig();
+            refreshScreenshotsStatus();
+        };
+        screenshotsThresholdField.addActionListener(e -> applyScreenshotsThreshold.run());
+        screenshotsThresholdField.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                applyScreenshotsThreshold.run();
+            }
+        });
+
+        Runnable applyScreenshotsKeepRecent = () -> {
+            String err = validateCount(screenshotsKeepRecentField.getText());
+            if (err != null) {
+                showFieldError(screenshotsKeepRecentField, screenshotsKeepErr, err, String.valueOf(screenshotsKeepRecent));
+                return;
+            }
+            int v = Integer.parseInt(screenshotsKeepRecentField.getText().trim());
+            screenshotsKeepRecent = v;
+            screenshotsKeepRecentField.setText(String.valueOf(v));
+            if (screenshotsKeepRecentManualCheckbox != null) {
+                screenshotsKeepRecentManualCheckbox.setText(
+                        "手动清理时保留最近 " + screenshotsKeepRecent + " 个截图");
+            }
+            if (screenshotsKeepRecentAutoCheckbox != null) {
+                screenshotsKeepRecentAutoCheckbox.setText(
+                        "自动清理时保留最近 " + screenshotsKeepRecent + " 个截图");
+            }
+            setError(screenshotsKeepErr, null);
+            saveConfig();
+        };
+        screenshotsKeepRecentField.addActionListener(e -> applyScreenshotsKeepRecent.run());
+        screenshotsKeepRecentField.addFocusListener(new FocusAdapter() {
+            @Override
+            public void focusLost(FocusEvent e) {
+                applyScreenshotsKeepRecent.run();
+            }
+        });
+
         panel.add(new JSeparator(), gbc);
 
         // Extra bottom padding
@@ -460,6 +611,7 @@ public final class SpeedrunIGTCleanerPlugin {
 
         updateStatusLabel();
         refreshLogsStatus();
+        refreshScreenshotsStatus();
         return panel;
     }
 
@@ -600,6 +752,15 @@ public final class SpeedrunIGTCleanerPlugin {
                 true);
     }
 
+    private static JButton makeQuickActionScreenshotsButton() {
+        return JingleGUI.makeButton(
+                QUICK_ACTION_SCREENSHOTS_TEXT,
+                SpeedrunIGTCleanerPlugin::cleanAllScreenshotsAndReport,
+                () -> JingleGUI.get().openTab(mainPanel),
+                "Deletes old Minecraft screenshots in the default .minecraft and MultiMC/Prism instances, keeping the most recent screenshots. Right-click for settings.",
+                true);
+    }
+
     /* ------------------------------------------------------------------ */
     /* Records cleaner actions                                             */
     /* ------------------------------------------------------------------ */
@@ -682,6 +843,9 @@ public final class SpeedrunIGTCleanerPlugin {
             if (logsAutoCleanEnabled) {
                 autoCleanLogs(true);
             }
+            if (screenshotsAutoCleanEnabled) {
+                autoCleanScreenshots(true);
+            }
         }, "records-logs-bopper-immediate");
         t.setDaemon(true);
         t.start();
@@ -744,6 +908,7 @@ public final class SpeedrunIGTCleanerPlugin {
             }
             saveConfig();
             refreshLogsStatus();
+            refreshScreenshotsStatus();
         }
     }
 
@@ -910,9 +1075,173 @@ public final class SpeedrunIGTCleanerPlugin {
         }
     }
 
+    /* ------------------------------------------------------------------ */
+    /* Screenshots cleaner actions                                         */
+    /* ------------------------------------------------------------------ */
+
+    private static void openScreenshotsFolder() {
+        try {
+            Path dir = ScreenshotsDetector.getDefaultScreenshotsDir();
+            if (dir == null) {
+                Jingle.log(Level.WARN, TAB_NAME + ": Could not determine the default screenshots folder.");
+                return;
+            }
+            if (!Files.exists(dir)) {
+                Files.createDirectories(dir);
+            }
+            Desktop.getDesktop().open(dir.toFile());
+        } catch (Exception e) {
+            Jingle.logError(TAB_NAME + ": Failed to open screenshots folder!", e);
+        }
+    }
+
+    private static void refreshScreenshotsStatus() {
+        if (screenshotsStatusLabel == null) {
+            return;
+        }
+        try {
+            List<ScreenshotsDetector.FolderInfo> folders = ScreenshotsDetector.getFolders(multimcPath);
+            if (folders.isEmpty()) {
+                screenshotsStatusLabel.setText(
+                        "<html>未找到截图文件夹。请确认默认启动器的 .minecraft 目录，并检查上方 MultiMC/Prism 路径设置。</html>");
+                return;
+            }
+            long totalSize = 0;
+            int totalCount = 0;
+            for (ScreenshotsDetector.FolderInfo folder : folders) {
+                totalSize += folder.screenshotSize;
+                totalCount += folder.screenshotCount;
+            }
+            StringBuilder sb = new StringBuilder("<html>检测到 <b>").append(folders.size())
+                    .append("</b> 个截图文件夹 | 总截图: <b>")
+                    .append(MB_FORMAT.format(totalSize / 1024.0 / 1024.0)).append(" MB</b> (")
+                    .append(totalCount).append(" 个文件)")
+                    .append("&nbsp;&nbsp;|&nbsp;&nbsp;自动清理阈值: ")
+                    .append((long) screenshotsThresholdMB).append(" MB")
+                    .append(screenshotsAutoCleanEnabled ? "" : "（自动清理已关闭）");
+            for (ScreenshotsDetector.FolderInfo folder : folders) {
+                sb.append("<br>&nbsp;&nbsp;- ").append(folder.name).append(": ")
+                        .append(MB_FORMAT.format(folder.screenshotSize / 1024.0 / 1024.0)).append(" MB (")
+                        .append(folder.screenshotCount).append(" 个文件)");
+            }
+            sb.append("</html>");
+            screenshotsStatusLabel.setText(sb.toString());
+        } catch (Exception e) {
+            screenshotsStatusLabel.setText("<html>读取状态失败: " + e.getMessage() + "</html>");
+        }
+    }
+
+    private static void cleanAllScreenshotsAndReport() {
+        new Thread(() -> {
+            try {
+                List<ScreenshotsDetector.FolderInfo> folders = ScreenshotsDetector.getFolders(multimcPath);
+                if (folders.isEmpty()) {
+                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(JingleGUI.get(),
+                            "未找到截图文件夹。", TAB_NAME, JOptionPane.INFORMATION_MESSAGE));
+                    return;
+                }
+                final int keep = screenshotsKeepRecentManual ? screenshotsKeepRecent : 0;
+                int totalDeleted = 0;
+                long totalFreed = 0;
+                int totalFailures = 0;
+                int totalSkipped = 0;
+                for (ScreenshotsDetector.FolderInfo folder : folders) {
+                    ScreenshotsCleaner.CleanResult r =
+                            ScreenshotsCleaner.cleanScreenshots(folder.screenshotsDir, keep);
+                    totalDeleted += r.filesDeleted;
+                    totalFreed += r.bytesFreed;
+                    totalFailures += r.failures;
+                    totalSkipped += r.filesSkipped;
+                }
+                final int deleted = totalDeleted;
+                final long freed = totalFreed;
+                final int failures = totalFailures;
+                final int skipped = totalSkipped;
+                final int folderCount = folders.size();
+                SwingUtilities.invokeLater(() -> {
+                    refreshScreenshotsStatus();
+                    String message = "已清理 " + folderCount + " 个截图文件夹：\n"
+                            + "删除 " + deleted + " 个截图文件，释放 "
+                            + MB_FORMAT.format(freed / 1024.0 / 1024.0) + " MB。\n"
+                            + (keep > 0
+                                    ? "已保留每个文件夹最近 " + keep + " 个截图。"
+                                    : "截图文件夹本身已保留。");
+                    if (skipped > 0) {
+                        message += "\n已跳过 " + skipped + " 个非截图文件。";
+                    }
+                    if (failures > 0) {
+                        message += "\n\n注意：有 " + failures + " 个文件正被占用，未能删除（关闭游戏后重试即可）。";
+                        JOptionPane.showMessageDialog(JingleGUI.get(), message, TAB_NAME, JOptionPane.WARNING_MESSAGE);
+                    } else {
+                        JOptionPane.showMessageDialog(JingleGUI.get(), message, TAB_NAME, JOptionPane.INFORMATION_MESSAGE);
+                    }
+                });
+            } catch (Exception e) {
+                Jingle.logError(TAB_NAME + ": Failed to clean screenshots!", e);
+                SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(JingleGUI.get(),
+                        "清理失败：" + e.getMessage(), TAB_NAME, JOptionPane.ERROR_MESSAGE));
+            }
+        }, "mc-screenshots-cleaner").start();
+    }
+
+    private static void autoCleanScreenshots(boolean logWhenSkipped) {
+        synchronized (CLEAN_LOCK) {
+            try {
+                if (!screenshotsAutoCleanEnabled) {
+                    return;
+                }
+                List<ScreenshotsDetector.FolderInfo> folders = ScreenshotsDetector.getFolders(multimcPath);
+                if (folders.isEmpty()) {
+                    if (logWhenSkipped) {
+                        Jingle.log(Level.INFO, TAB_NAME + ": Auto-clean skipped, no screenshot folders found.");
+                    }
+                    return;
+                }
+                long totalSize = 0;
+                for (ScreenshotsDetector.FolderInfo folder : folders) {
+                    totalSize += folder.screenshotSize;
+                }
+                long thresholdBytes = (long) (screenshotsThresholdMB * 1024 * 1024);
+                if (totalSize <= thresholdBytes) {
+                    if (logWhenSkipped) {
+                        Jingle.log(Level.INFO, TAB_NAME + ": Auto-clean skipped, total screenshot size ("
+                                + MB_FORMAT.format(totalSize / 1024.0 / 1024.0) + " MB) is within threshold ("
+                                + (long) screenshotsThresholdMB + " MB).");
+                    }
+                    return;
+                }
+                int keep = screenshotsKeepRecentAuto ? screenshotsKeepRecent : 0;
+                int totalDeleted = 0;
+                long totalFreed = 0;
+                int totalFailures = 0;
+                for (ScreenshotsDetector.FolderInfo folder : folders) {
+                    ScreenshotsCleaner.CleanResult r =
+                            ScreenshotsCleaner.cleanScreenshots(folder.screenshotsDir, keep);
+                    totalDeleted += r.filesDeleted;
+                    totalFreed += r.bytesFreed;
+                    totalFailures += r.failures;
+                }
+                String logMsg = TAB_NAME + ": Auto-cleaned screenshots across " + folders.size() + " folders ("
+                        + totalDeleted + " files, " + MB_FORMAT.format(totalFreed / 1024.0 / 1024.0) + " MB freed";
+                if (keep > 0) {
+                    logMsg += ", kept " + keep + " most recent per folder";
+                }
+                if (totalFailures > 0) {
+                    logMsg += ", " + totalFailures + " failures";
+                }
+                logMsg += ").";
+                Jingle.log(Level.INFO, logMsg);
+                SwingUtilities.invokeLater(SpeedrunIGTCleanerPlugin::refreshScreenshotsStatus);
+            } catch (Exception e) {
+                Jingle.logError(TAB_NAME + ": Auto-clean failed!", e);
+            }
+        }
+    }
+
     private static void refreshAll() {
         updateStatusLabel();
         refreshLogsStatus();
+        refreshScreenshotsStatus();
     }
 
     /* ------------------------------------------------------------------ */
@@ -935,6 +1264,11 @@ public final class SpeedrunIGTCleanerPlugin {
         logsKeepRecentManual = DEFAULT_LOGS_KEEP_RECENT_MANUAL;
         logsKeepRecentAuto = DEFAULT_LOGS_KEEP_RECENT_AUTO;
         multimcPath = "";
+        screenshotsAutoCleanEnabled = DEFAULT_SCREENSHOTS_AUTO_CLEAN;
+        screenshotsThresholdMB = DEFAULT_SCREENSHOTS_THRESHOLD_MB;
+        screenshotsKeepRecent = DEFAULT_SCREENSHOTS_KEEP_RECENT;
+        screenshotsKeepRecentManual = DEFAULT_SCREENSHOTS_KEEP_RECENT_MANUAL;
+        screenshotsKeepRecentAuto = DEFAULT_SCREENSHOTS_KEEP_RECENT_AUTO;
         if (configPath == null || !Files.exists(configPath)) {
             return;
         }
@@ -967,6 +1301,22 @@ public final class SpeedrunIGTCleanerPlugin {
             logsKeepRecentAuto = Boolean.parseBoolean(props.getProperty(
                     PROP_LOGS_KEEP_RECENT_AUTO, String.valueOf(DEFAULT_LOGS_KEEP_RECENT_AUTO)));
             multimcPath = props.getProperty(PROP_MULTIMC_PATH, "");
+            screenshotsAutoCleanEnabled = Boolean.parseBoolean(props.getProperty(
+                    PROP_SCREENSHOTS_AUTO_CLEAN, String.valueOf(DEFAULT_SCREENSHOTS_AUTO_CLEAN)));
+            screenshotsThresholdMB = Double.parseDouble(props.getProperty(
+                    PROP_SCREENSHOTS_THRESHOLD_MB, String.valueOf(DEFAULT_SCREENSHOTS_THRESHOLD_MB)));
+            if (screenshotsThresholdMB < MIN_THRESHOLD_MB) {
+                screenshotsThresholdMB = DEFAULT_SCREENSHOTS_THRESHOLD_MB;
+            }
+            screenshotsKeepRecent = Integer.parseInt(props.getProperty(
+                    PROP_SCREENSHOTS_KEEP_RECENT, String.valueOf(DEFAULT_SCREENSHOTS_KEEP_RECENT)));
+            if (screenshotsKeepRecent < 0) {
+                screenshotsKeepRecent = DEFAULT_SCREENSHOTS_KEEP_RECENT;
+            }
+            screenshotsKeepRecentManual = Boolean.parseBoolean(props.getProperty(
+                    PROP_SCREENSHOTS_KEEP_RECENT_MANUAL, String.valueOf(DEFAULT_SCREENSHOTS_KEEP_RECENT_MANUAL)));
+            screenshotsKeepRecentAuto = Boolean.parseBoolean(props.getProperty(
+                    PROP_SCREENSHOTS_KEEP_RECENT_AUTO, String.valueOf(DEFAULT_SCREENSHOTS_KEEP_RECENT_AUTO)));
         } catch (IOException | NumberFormatException e) {
             Jingle.log(Level.WARN, TAB_NAME + ": Failed to load config, using defaults.");
         }
@@ -990,6 +1340,11 @@ public final class SpeedrunIGTCleanerPlugin {
             props.setProperty(PROP_LOGS_KEEP_RECENT_MANUAL, String.valueOf(logsKeepRecentManual));
             props.setProperty(PROP_LOGS_KEEP_RECENT_AUTO, String.valueOf(logsKeepRecentAuto));
             props.setProperty(PROP_MULTIMC_PATH, multimcPath);
+            props.setProperty(PROP_SCREENSHOTS_AUTO_CLEAN, String.valueOf(screenshotsAutoCleanEnabled));
+            props.setProperty(PROP_SCREENSHOTS_THRESHOLD_MB, String.valueOf(screenshotsThresholdMB));
+            props.setProperty(PROP_SCREENSHOTS_KEEP_RECENT, String.valueOf(screenshotsKeepRecent));
+            props.setProperty(PROP_SCREENSHOTS_KEEP_RECENT_MANUAL, String.valueOf(screenshotsKeepRecentManual));
+            props.setProperty(PROP_SCREENSHOTS_KEEP_RECENT_AUTO, String.valueOf(screenshotsKeepRecentAuto));
             try (OutputStream out = Files.newOutputStream(configPath)) {
                 props.store(out, "Records & Logs Bopper config");
             }
